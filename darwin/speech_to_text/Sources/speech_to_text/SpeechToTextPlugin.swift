@@ -85,6 +85,7 @@ public class SpeechToTextPlugin: NSObject, FlutterPlugin {
   #if os(iOS)
     private var rememberedAudioCategory: AVAudioSession.Category?
     private var rememberedAudioCategoryOptions: AVAudioSession.CategoryOptions?
+    private var rememberedAudioMode: AVAudioSession.Mode?
     private let audioSession = AVAudioSession.sharedInstance()
   #endif
 
@@ -445,17 +446,20 @@ public class SpeechToTextPlugin: NSObject, FlutterPlugin {
           try self.audioSession.setCategory(
             rememberedAudioCategory, options: rememberedAudioCategoryOptions)
         }
+        if let rememberedAudioMode = rememberedAudioMode {
+          try self.audioSession.setMode(rememberedAudioMode)
+        }
       } catch {
         os_log(
           "Error stopping listen: %{PUBLIC}@", log: pluginLog, type: .error,
           error.localizedDescription)
       }
-      do {
-        try self.audioSession.setActive(false, options: .notifyOthersOnDeactivation)
-      } catch {
-        os_log(
-          "Error deactivation: %{PUBLIC}@", log: pluginLog, type: .info, error.localizedDescription)
-      }
+      // Intentionally NOT deactivating the shared AVAudioSession here.
+      // setActive(false) tears the session down for every other audio user
+      // in the app — during a LiveKit/WebRTC call it kills the playout unit
+      // and bot audio stays silent until the receiver is rebuilt. Components
+      // that need the session (just_audio, WebRTC) activate it themselves;
+      // restoring the remembered category+mode above is enough cleanup.
 
     #endif
     self.invokeFlutter(
@@ -505,6 +509,7 @@ public class SpeechToTextPlugin: NSObject, FlutterPlugin {
       #if os(iOS)
         rememberedAudioCategory = self.audioSession.category
         rememberedAudioCategoryOptions = self.audioSession.categoryOptions
+        rememberedAudioMode = self.audioSession.mode
         try self.audioSession.setCategory(
           AVAudioSession.Category.playAndRecord,
           options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers])
